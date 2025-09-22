@@ -102,7 +102,7 @@ class TestAlgorithms:
         [
             (
                 "duration_based_chunks",
-                [[item("a"), item("b"), item("c"), item("d"), item("e")], []],
+                [[item("a"), item("b"), item("c"), item("d")], [item("e")]],
             ),
             (
                 "least_duration",
@@ -139,6 +139,102 @@ class TestAlgorithms:
     def test__algorithms_members_derived_correctly(self):
         for a in Algorithms.names():
             assert issubclass(Algorithms[a].value.__class__, AlgorithmBase)
+
+    def test__duration_based_chunks_handles_lengthy_outlier_optimally(self):
+        """
+        Test scenario with a lengthy outlier test that demonstrates the recursive binary search optimization.
+        This shows the algorithm properly utilizes all groups while maintaining optimal max duration.
+
+        Scenario: 10 fast tests (1s each) + 1 very slow test (100s)
+        With 3 groups, optimal should isolate slow test and distribute fast tests optimally.
+        """
+        # 10 fast tests + 1 very slow outlier test
+        durations = {f"test_{i}": 1 for i in range(1, 11)}
+        durations["test_slow_outlier"] = 100
+
+        items = [item(f"test_{i}") for i in range(1, 11)] + [item("test_slow_outlier")]
+
+        algo = Algorithms["duration_based_chunks"].value
+        groups = algo(splits=3, items=items, durations=durations)
+
+        # Extract group durations for analysis
+        group_durations = [group.duration for group in groups]
+
+        # Verify the algorithm uses all available groups (no empty groups)
+        non_empty_groups = [d for d in group_durations if d > 0]
+        assert len(non_empty_groups) == 3, f"Should use all 3 groups, got {len(non_empty_groups)} non-empty groups"
+
+        # The maximum duration should be optimal (100s - the slow test isolated)
+        max_duration = max(group_durations)
+        assert max_duration == 100.0, f"Max group duration should be 100s (slow test), got {max_duration}"
+
+        # Verify the slow test is properly isolated in its own group
+        slow_test_groups = [group for group in groups if item("test_slow_outlier") in group.selected]
+        assert len(slow_test_groups) == 1, "Slow test should be in exactly one group"
+
+        slow_group = slow_test_groups[0]
+        assert slow_group.duration == 100.0, "Group with slow test should have duration 100s"
+
+        # Verify fast tests are distributed across the remaining groups
+        fast_test_groups = [group for group in groups if group != slow_group]
+        total_fast_tests = sum(len(group.selected) for group in fast_test_groups)
+        assert total_fast_tests == 10, f"Should have 10 fast tests distributed, got {total_fast_tests}"
+
+        # Verify test order is preserved (tests appear in original sequence within groups)
+        all_test_order = []
+        for group in groups:
+            all_test_order.extend([item.nodeid for item in group.selected])
+
+        expected_order = [f"test_{i}" for i in range(1, 11)] + ["test_slow_outlier"]
+        assert all_test_order == expected_order, f"Test order not preserved: {all_test_order}"
+
+    def test__duration_based_chunks_performance_large_suite(self):
+        """
+        Test performance with larger test suite to verify optimizations work.
+        This should complete in reasonable time (< 1 second) after optimizations.
+        """
+        import time
+
+        # Create a larger test suite: 1000 tests with varying durations
+        durations = {}
+        for i in range(1000):
+            # Mix of fast and slow tests to create optimization challenges
+            if i % 100 == 0:
+                durations[f"test_{i}"] = 10.0  # Slow outliers
+            elif i % 10 == 0:
+                durations[f"test_{i}"] = 2.0   # Medium tests
+            else:
+                durations[f"test_{i}"] = 1.0   # Fast tests
+
+        items = [item(f"test_{i}") for i in range(1000)]
+
+        algo = Algorithms["duration_based_chunks"].value
+
+        # Time the algorithm execution
+        start_time = time.time()
+        groups = algo(splits=20, items=items, durations=durations)
+        end_time = time.time()
+
+        execution_time = end_time - start_time
+
+        # Verify the algorithm completed in reasonable time (should be < 0.5s with optimizations)
+        assert execution_time < 1.0, f"Algorithm took too long: {execution_time:.3f}s"
+
+        # Verify correctness: all groups should be used and contain tests
+        non_empty_groups = [g for g in groups if len(g.selected) > 0]
+        assert len(non_empty_groups) == 20, f"Should use all 20 groups, got {len(non_empty_groups)}"
+
+        # Verify total test count is preserved
+        total_tests = sum(len(group.selected) for group in groups)
+        assert total_tests == 1000, f"Should have 1000 tests total, got {total_tests}"
+
+        # Verify reasonable load balancing (max duration shouldn't be too much larger than average)
+        group_durations = [group.duration for group in groups]
+        max_duration = max(group_durations)
+        avg_duration = sum(durations.values()) / 20  # Expected average per group
+
+        # With optimal partitioning, max should be close to theoretical optimum
+        assert max_duration <= avg_duration * 2, f"Max duration {max_duration:.1f} should be <= {avg_duration * 2:.1f}"
 
 
 class MyAlgorithm(AlgorithmBase):

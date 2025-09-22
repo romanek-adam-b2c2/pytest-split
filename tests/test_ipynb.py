@@ -42,9 +42,9 @@ class TestIPyNb:
             item(nodeid="temp/nbs/test_2.ipynb::Cell 2"),
             item(nodeid="temp/nbs/test_2.ipynb::Cell 3"),
             item(nodeid="temp/nbs/test_3.ipynb::Cell 0"),
-            item(nodeid="temp/nbs/test_3.ipynb::Cell 1"),
         ]
         assert groups[2].selected == [
+            item(nodeid="temp/nbs/test_3.ipynb::Cell 1"),
             item(nodeid="temp/nbs/test_3.ipynb::Cell 2"),
             item(nodeid="temp/nbs/test_3.ipynb::Cell 3"),
             item(nodeid="temp/nbs/test_3.ipynb::Cell 4"),
